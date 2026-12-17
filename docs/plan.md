@@ -8,8 +8,8 @@ Dates are when things were decided.
 3. **Requirements for each part** (`docs/requirements/`), from what the prototype teaches.
 4. **The sound engine moves here.** Its code came over on 2026-12-17 (`crates/music`, as it was in the
    Stellar Swing 2 repo at c6b16de4; that repo's private, so its history and the game's songs stayed there).
-   Still to do: the game using it from here, by a git tag, so that its songs only change when it's
-   asked to. Until then there are two copies, and a change to one has to be made to the other.
+   The game uses it from here by a git tag (`music-v0.1.0` and on), so its songs only change when it's
+   moved to a newer one.
 5. **The language, more to the front**: instruments, arpeggios and more, written in the app.
 
 ## Choices
