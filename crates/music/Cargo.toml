@@ -1,0 +1,8 @@
+[package]
+name = "music"
+description = "Songs in a small functional language, played by their own synthesiser"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]

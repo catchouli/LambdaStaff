@@ -1,0 +1,7 @@
+-- A test song: the synth basses and a drum machine, with sounds inside sounds
+let bpm = 132
+let sweep = lfo (bpm / 960)
+let line = play synbass_acid "d2*4 [f2 d2] <a2 c3>"
+let bells = play bell (off 0.125 (up 12) "x(3,8)" |> slow 2) |> lowpass (800 + 4000 * sweep) 0.2
+let drums = mix [poly 1 kick "x*4", poly 1 snare "~ x", poly 2 hat "x(5,8,2)"]
+let main = mix [line, bells, drums] |> limit (db (-1))

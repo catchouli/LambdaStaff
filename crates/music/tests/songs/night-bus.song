@@ -1,0 +1,14 @@
+-- A test song: a progression, a bass and an arpeggio, through most of the effects
+let bpm = 96
+let length = 4
+let chords = "<Dm7 Gm7 Bbmaj7'i [Gsus4 A7]>"
+let harmony = chords
+let keyboard = epiano
+
+let bed = play pad_nebula (voicelead chords) |> chorus 0.4
+let low = poly 2 ebass_finger (root chords |> oct (-1) |> fast 2)
+let arps = play pluck (arp "updown" (oct 1 chords) |> fast 4) |> layer "arps" 1
+let tune = play lead_soft (roll 4 [[0, 1.5, a4, 0.8], [1.5, 0.5, g4, 0.6], [2, 2, f4, 0.7], [8, 4, d5, 0.9]])
+let beat = mix [poly 1 kick "x ~ x ~", poly 2 hat "~ x ~ x?"]
+
+let main = mix [bed |> duck 0.4 beat, low, arps |> pan 0.2, tune, beat] |> reverb 0.6 0.25 |> limit (db (-1))

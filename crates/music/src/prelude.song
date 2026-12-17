@@ -1,0 +1,454 @@
+-- The prelude: what every song starts with, written in the song language itself.
+-- A song can define any of these names again to use its own instead.
+-- Instruments are functions of a frequency (Hz) and a gate (up while a note's held,
+-- at the note's velocity); `play instrument pattern` plays one.
+
+let bpm = 120
+
+-- Seconds in n beats, at the song's bpm: `delay (beats 0.75) 0.4 0.3`
+let beats n = n * 60 / bpm
+
+-- Five saws a little out of tune with each other, spread across the stereo field
+let supersaw f =
+  mix [ saw (f * 0.991) |> pan (-0.7)
+      , saw (f * 0.996) |> pan 0.4
+      , saw f
+      , saw (f * 1.004) |> pan (-0.4)
+      , saw (f * 1.009) |> pan 0.7
+      ]
+  |> amp 0.3
+
+-- Instruments
+
+-- Two saws through a filter that snaps shut: arpeggios
+let pluck f g =
+  mix [saw f, saw (f * 1.005)]
+  |> lowpass (300 + 5000 * adsr 0.002 0.25 0 0.2 g) 0.25
+  |> amp (adsr 0.002 0.5 0 0.3 g * 0.18)
+
+-- Slow, wide and soft: chords
+let pad f g =
+  supersaw f
+  |> lowpass (900 + 700 * lfo 0.13) 0.15
+  |> amp (adsr 0.8 1 0.8 1.5 g * 0.2)
+
+-- A saw with a sine under it for weight, a little driven
+let bass f g =
+  mix [saw f, sine f |> amp 0.8]
+  |> lowpass (200 + 1200 * adsr 0.005 0.2 0.2 0.1 g) 0.35
+  |> drive 1.5
+  |> amp (adsr 0.005 0.1 0.8 0.08 g * 0.3)
+
+-- A pulse wave with vibrato: melodies
+let lead f g =
+  let vib = 1 + 0.006 * (lfo 5.5 - 0.5) in
+  pulse 0.35 (f * vib)
+  |> lowpass 3500 0.2
+  |> amp (adsr 0.02 0.3 0.6 0.25 g * 0.25)
+
+-- Sines at a bell's out-of-tune overtones, the higher ones dying first
+let bell f g =
+  mix [ sine f * perc 0.001 2.5 g
+      , sine (f * 2.76) * perc 0.001 1.2 g |> amp 0.4
+      , sine (f * 5.4) * perc 0.001 0.5 g |> amp 0.2
+      ]
+  |> amp 0.3
+
+-- Drums (they ignore the note)
+
+let kick f g =
+  sine (45 + 140 * perc 0 0.06 g) * perc 0.001 0.45 g
+  |> drive 1.2
+  |> amp 0.6
+
+let snare f g =
+  mix [ noise |> highpass 1200 0 |> amp (perc 0.001 0.18 g * 0.5)
+      , sine (180 + 60 * perc 0 0.03 g) * perc 0.001 0.1 g |> amp 0.4
+      ]
+
+let hat f g = noise |> highpass 7000 0.2 |> amp (perc 0.001 0.05 g * 0.3)
+
+let openhat f g = noise |> highpass 6500 0.2 |> amp (perc 0.001 0.3 g * 0.25)
+
+let clap f g = noise |> bandpass 1400 0.3 |> amp (perc 0.001 0.2 g * 0.6)
+
+-- FM: a sine pushed about by another, the push dying away
+
+-- A bell: the modulator at 3.5 times the note, so its overtones are out of tune, as a bell's
+let fmbell f g =
+  pm (sine (f * 3.5) * 2.5 * perc 0.001 1.2 g) f
+  |> amp (perc 0.002 2.5 g * 0.25)
+
+-- An electric piano: a bright, barky attack mellowing as it sustains, and a tine's click
+let epiano f g =
+  mix [ pm (sine f * 1.6 * perc 0.001 0.8 g) f
+      , sine (f * 4) * perc 0 0.04 g |> amp 0.25
+      ]
+  |> amp (adsr 0.002 1.6 0.3 0.4 g * 0.14)
+
+-- A Moog-style bass: a saw through a ladder filter that snaps shut
+let moog f g =
+  saw f
+  |> ladder (150 + 2500 * adsr 0.002 0.18 0 0.1 g) 0.55
+  |> amp (adsr 0.003 0.2 0.7 0.08 g * 0.4)
+
+-- A lead that slides between notes: play it with `poly 1`
+let slide f g =
+  mix [saw (glide 0.08 f), saw (glide 0.08 f * 1.006)]
+  |> ladder 2200 0.3
+  |> amp (adsr 0.01 0.2 0.7 0.2 g * 0.3)
+
+-- Helpers
+
+-- x kept between lo and hi
+let clamp lo hi x = max lo (min hi x)
+
+-- 1 where x is at least `edge`, 0 below: `amp (above 3 level)` is a part from level 3 on
+let above edge x = clamp 0 1 ((x - edge + 0.001) * 10000)
+
+-- A layer of a song: the part `x`, called `name`, playing from level `n` on (the game's `level`:
+-- how far through its world a level is), coming in or going at the next bar, over three
+-- seconds. A level can say it's on or off instead, whatever its `level` (its Music inputs:
+-- "layer:NAME" 1 or 0; the editor's Music tab sets them), at the next bar just the same. For
+-- listening (the Composer's play and solo, the Music tab's Solo), 3 is on and 2 off at once,
+-- without waiting. `mix [kicks, hats] |> layer "drums" 2`
+let layer name n x =
+  let hold = layer_hold name in
+  let held = above 0 hold in
+  let now = above 1.5 hold in
+  let on = held * (above 0.5 hold * (1 - now) + above 2.5 hold) + (1 - held) * above n (input "level" 1) in
+  let waited = on |> quantize 1 |> glide 3 in
+  x |> amp (now * on + (1 - now) * waited |> glide 0.3)
+
+-- An instrument under an envelope of its own, on top of its own: `shape attack decay sustain
+-- release inst` (seconds, sustain 0 to 1) is an instrument, `play (shape 0.4 0.3 0.7 1.5
+-- lead_soft) notes`. It can make a sound slower to come in, softer after its decay, and longer
+-- to fade (the instrument's gate is kept up through the release, `linger`), but not hold on
+-- where the instrument itself dies away: a pluck stays a pluck
+let shape a d s r inst f g = inst f (linger r g) * adsr a d s r (min 1 (g * 10000))
+
+-- x turned down by up to `amount` while `trigger` is loud: sidechain ducking, the pads
+-- breathing with the kick: `pads |> duck 0.6 kicks`
+let duck amount trigger x = x * (1 - amount * (trigger |> follow 0.003 0.15))
+
+
+-- Patches: a library of sounds to play and to start your own from. Each is a short recipe, and
+-- each is levelled by its last `amp` so they sit together. Pads want `chorus` and a big `reverb`
+-- after `play`; basses are dry. Patches marked (poly 1) glide between notes: `poly 1 NAME ...`.
+-- Audition them: assets/audio/songs/patches-{pads,leads,basses}.song
+
+-- Vibrato that fades in: a pitch multiplier, `depth` around 1, after `wait` seconds
+let vibrato depth rate wait g = 1 + depth * (lfo rate - 0.5) * adsr wait 0.5 1 0.3 g
+
+-- A plucked string (Karplus-Strong): `excite` is the pluck, `pos` where along the string it
+-- was plucked or picked up (0.5 the middle, small near the bridge: thinner, brighter), `ring`
+-- how long it rings (the most is 0.98). A short tuned delay feeding itself; let go, it's damped
+let string pos ring excite f g =
+  excite
+  |> delay (pos / f) 0 (-1)
+  |> delay (1 / f - 0.0000388) (0.2 + (ring - 0.2) * adsr 0.001 0 1 0.04 g) 1
+
+-- Pads
+
+-- Warm and slow: two saws drifting apart, a sine for body, a filter that gradually opens
+let pad_nebula f g =
+  mix [ saw (f * 0.9975) |> pan (-0.7)
+      , saw (f * 1.0025) |> pan 0.7
+      , sine f |> amp 1.2
+      , tri (f * 2.003) |> amp 0.2
+      ]
+  |> lowpass (650 + 1000 * adsr 4 3 0.6 6 g + 300 * lfo 0.07) 0.12
+  |> highpass 110 0
+  |> amp (adsr 4 3 0.8 6 g)
+  |> amp 0.06541
+
+-- A slowly turning, hollow swirl, as a Juno's pulse-width pad: two saws nearly in step,
+-- subtracted, make a pulse whose width sweeps
+let pad_swirl f g =
+  mix [ (saw f - saw (f * 1.0016)) |> pan (-0.6)
+      , (saw (f * 1.001) - saw (f * 0.9978)) |> pan 0.6
+      ]
+  |> lowpass 2400 0.1
+  |> highpass 150 0
+  |> amp (adsr 2.5 2 0.85 5 g)
+  |> amp 0.06542
+
+-- Clean and crystalline: soft FM, a little movement in how bright it is
+let pad_glass f g =
+  mix [ pm (sine (f * 2) * (0.35 + 0.5 * lfo 0.11)) f
+      , pm (sine (f * 3.01) * 0.3 * adsr 3 2 0.6 4 g) (f * 2) |> amp 0.35
+      , sine (f * 4.003) |> amp 0.06
+      ]
+  |> highpass 160 0
+  |> amp (adsr 2.5 2 0.8 5 g)
+  |> amp 0.08057
+
+-- A choir saying "ah": saws through the bands a voice makes, with a slow vibrato
+let pad_choir f g =
+  let v = vibrato 0.006 4.8 1.5 g in
+  let voice = mix [ saw (f * v * 0.998) |> pan (-0.5), saw (f * v * 1.002) |> pan 0.5 ] in
+  mix [ voice |> bandpass 720 0.75
+      , voice |> bandpass 1120 0.75 |> amp 0.7
+      , voice |> bandpass 2600 0.75 |> amp 0.3
+      ]
+  |> amp (adsr 1.8 1.5 0.85 3.5 g)
+  |> amp 0.06099
+
+-- An analogue string machine: thin, bright saws with the bottom taken out. Wants `chorus 0.6`
+let pad_solina f g =
+  mix [ saw (f * 0.996) |> pan (-0.8), saw f, saw (f * 1.004) |> pan 0.8 ]
+  |> highpass 300 0.1
+  |> lowpass 5200 0
+  |> amp (adsr 1 1 0.9 2.5 g)
+  |> amp 0.08692
+
+-- Dark and hollow: squares through a ladder filter that takes its time. For low chords
+let pad_deep f g =
+  mix [ square (f * 0.998) |> pan (-0.5), square (f * 1.002) |> pan 0.5, sine (f * 2) |> amp 0.5 ]
+  |> ladder (320 + 700 * adsr 6 4 0.5 8 g) 0.25
+  |> highpass 70 0
+  |> amp (adsr 5 3 0.85 8 g)
+  |> amp 0.1099
+
+-- High, thin and airy: sines an octave and more up, with breath around them
+let pad_shimmer f g =
+  mix [ sine (f * 2) |> pan (-0.4)
+      , sine (f * 3.003) |> amp 0.5 |> pan 0.4
+      , sine (f * 4.006) |> amp 0.3 |> pan (-0.2)
+      , noise |> bandpass (f * 4) 0.9 |> amp 0.5
+      ]
+  |> amp (adsr 3 2 0.8 5 g)
+  |> amp 0.06712
+
+-- Wind with a note in it: noise through narrow bands at the pitch
+let pad_wind f g =
+  mix [ noise |> bandpass f 0.97 |> pan (-0.5)
+      , noise |> bandpass (f * 2) 0.97 |> amp 0.7 |> pan 0.5
+      , noise |> bandpass (f * 3) 0.96 |> amp 0.35
+      ]
+  |> amp (adsr 3 2 0.85 5 g)
+  |> amp 0.1634
+
+-- A big analogue swell: the filter blooms open and settles, a slight vibrato. Film-score sci-fi
+let pad_brass f g =
+  let v = vibrato 0.004 5 1 g in
+  mix [ saw (f * v * 0.997) |> pan (-0.6), saw (f * v * 1.003) |> pan 0.6 ]
+  |> lowpass (420 + 2700 * adsr 1.2 2.5 0.45 3 g) 0.22
+  |> highpass 120 0
+  |> amp (adsr 0.7 2 0.85 3 g)
+  |> amp 0.08187
+
+-- Leads
+
+-- The default chill lead: a saw and a triangle, soft-edged, vibrato coming in late
+let lead_soft f g =
+  let v = vibrato 0.007 5.2 0.5 g in
+  mix [ saw (f * v) |> amp 0.55, tri (f * v) ]
+  |> lowpass (1100 + 1400 * adsr 0.01 0.35 0.3 0.3 g) 0.12
+  |> amp (adsr 0.025 0.3 0.75 0.35 g)
+  |> amp 0.2059
+
+-- Round and woody with a little breath: an ocarina, or a very polite flute
+let lead_ocarina f g =
+  let v = vibrato 0.006 4.6 0.4 g in
+  mix [ tri (f * v), sine (f * v) |> amp 0.6, noise |> bandpass (f * 2) 0.8 |> amp 0.18 ]
+  |> lowpass 3200 0
+  |> amp (adsr 0.06 0.3 0.8 0.25 g)
+  |> amp 0.151
+
+-- Synthwave (poly 1): saw over a square an octave down, gliding, bright as each note speaks.
+-- Wants `chorus 0.4` and a dotted-eighth delay
+let lead_wave f g =
+  let p = glide 0.06 f in
+  let v = vibrato 0.006 5.5 0.45 g in
+  mix [ saw (p * v * 0.998), saw (p * v * 1.002), square (p * v * 0.5) |> amp 0.4 ]
+  |> lowpass (1800 + 2200 * adsr 0.004 0.2 0.25 0.2 g) 0.18
+  |> amp (adsr 0.008 0.2 0.8 0.2 g)
+  |> amp 0.117
+
+-- A soft FM tine: a bell's strike that mellows into a held tone
+let lead_chime f g =
+  mix [ pm (sine (f * 2) * (0.15 + 1.3 * perc 0.001 0.28 g)) f
+      , sine (f * 2) |> amp 0.1
+      ]
+  |> amp (adsr 0.003 0.9 0.45 0.5 g)
+  |> amp 0.156
+
+-- Nearly a pure tone, a singer's vibrato: a theremin or a whistle
+let lead_whistle f g =
+  let v = vibrato 0.014 5.4 0.3 g in
+  mix [ sine (f * v), sine (f * v * 2) |> amp 0.07 ]
+  |> amp (adsr 0.09 0.2 0.85 0.25 g)
+  |> amp 0.1328
+
+-- A narrow pulse with its edges taken off: hollow and a bit nasal, like an old console
+let lead_hollow f g =
+  let v = vibrato 0.006 5 0.4 g in
+  mix [ pulse 0.25 (f * v * 0.998), pulse 0.25 (f * v * 1.002) ]
+  |> lowpass 2000 0.08
+  |> highpass 220 0
+  |> amp (adsr 0.012 0.2 0.8 0.25 g)
+  |> amp 0.1049
+
+-- Warm and a little saturated: detuned saws through a ladder, for melodies low in the range
+let lead_warm f g =
+  let v = vibrato 0.006 5 0.5 g in
+  mix [ saw (f * v * 0.996), saw (f * v * 1.004) ]
+  |> ladder (800 + 900 * adsr 0.02 0.4 0.4 0.3 g) 0.2
+  |> highpass 180 0
+  |> amp (adsr 0.03 0.3 0.8 0.3 g)
+  |> amp 0.2576
+
+-- A long, lazy slide between notes (poly 1): for bending into phrases
+let lead_bend f g =
+  let p = glide 0.16 f in
+  let v = vibrato 0.009 5 0.6 g in
+  mix [ tri (p * v), saw (p * v) |> amp 0.3 ]
+  |> lowpass 2200 0.1
+  |> amp (adsr 0.02 0.3 0.85 0.3 g)
+  |> amp 0.1375
+
+-- Electric bass: plucked strings (see `string`). Use `poly 2`: each voice holds its own string
+
+-- Fingers, over the neck pickup: round and full
+let ebass_finger f g =
+  string 0.24 0.975 (mix [saw f |> lowpass 650 0, noise |> lowpass 800 0 |> amp 0.5] |> amp (perc 0.002 0.014 g)) f g
+  |> lowshelf 130 3
+  |> lowpass 2600 0
+  |> amp 0.5705
+
+-- A plectrum near the bridge: more edge and click, for driving eighths
+let ebass_pick f g =
+  string 0.12 0.975 (mix [saw f, noise |> amp 0.35] |> amp (perc 0.001 0.02 g)) f g
+  |> highshelf 1600 4
+  |> lowpass 8000 0
+  |> amp 0.5936
+
+-- Slapped with the thumb: a soft thwack, scooped mids, quick to fade. The last lowpass is its
+-- tone knob: lower is mellower (it was bright and crunchy with none)
+let ebass_slap f g =
+  string 0.12 0.955 (mix [saw f |> lowpass 8000 0, noise |> lowpass 2500 0 |> amp 0.25] |> amp (perc 0.002 0.018 g)) f g
+  |> peak 350 (-3) 1
+  |> peak 800 4 0.9
+  |> lowshelf 110 3
+  |> lowpass 5500 0.05
+  |> amp 0.5
+
+-- Popped with a finger: brighter still, ringing, for fills
+let ebass_pop f g =
+  string 0.07 0.966 (mix [saw f, noise |> amp 0.5] |> amp (perc 0.0008 0.014 g)) f g
+  |> peak 2300 7 0.9
+  |> amp 0.5795
+
+-- Palm-muted, flatwound: short, dull and thumpy. A session bass
+let ebass_muted f g =
+  string 0.22 0.87 (mix [saw f |> lowpass 400 0, noise |> lowpass 450 0 |> amp 0.4] |> amp (perc 0.002 0.016 g)) f g
+  |> lowshelf 140 4
+  |> lowpass 950 0
+  |> amp 0.7
+
+-- Fretless (poly 1): sliding between notes, with the singing "mwah" as each note blooms.
+-- Wants `chorus 0.35`
+let ebass_fretless f g =
+  let p = glide 0.07 f in
+  let body = string 0.2 0.978 (mix [saw p |> lowpass 900 0, noise |> lowpass 1000 0 |> amp 0.4] |> amp (perc 0.003 0.016 g)) p g in
+  mix [body, body |> bandpass (500 + 1200 * adsr 0.09 0.5 0.15 0.3 g) 0.6 |> amp 1.4]
+  |> lowpass 3400 0
+  |> amp 0.826
+
+-- The bridge pickup soloed: nasal, growly, cuts through a mix
+let ebass_bridge f g =
+  string 0.07 0.97 (mix [saw f |> lowpass 2000 0, noise |> lowpass 2500 0 |> amp 0.3] |> amp (perc 0.001 0.02 g)) f g
+  |> lowshelf 180 (-5)
+  |> peak 1100 6 0.8
+  |> amp 0.8277
+
+-- Pluck basses
+
+-- Round and short: a saw whose filter snaps shut, on a sine
+let pluckbass_round f g =
+  mix [saw f, sine f |> amp 1.2]
+  |> lowpass (110 + 2300 * perc 0.001 0.13 g) 0.15
+  |> amp (perc 0.002 0.55 g)
+  |> amp 0.2784
+
+-- The 80s FM pluck: a bright bark gone in a moment
+let pluckbass_fm f g =
+  pm (sine f * 3.2 * perc 0.001 0.085 g) f
+  |> amp (perc 0.002 0.5 g)
+  |> amp 0.5006
+
+-- Woody: FM with the overtone up high, like a low marimba or a kalimba
+let pluckbass_wood f g =
+  mix [ pm (sine (f * 3) * 1.9 * perc 0.001 0.05 g) f, sine f |> amp 0.6 ]
+  |> amp (perc 0.002 0.38 g)
+  |> amp 0.3042
+
+-- Elastic: a square through a resonant ladder snapping shut
+let pluckbass_snap f g =
+  mix [square f, sine f]
+  |> ladder (95 + 3100 * perc 0.001 0.09 g) 0.5
+  |> amp (perc 0.002 0.42 g)
+  |> amp 0.4281
+
+-- Synth basses
+
+-- The fat classic: a saw and a square an octave down through a ladder
+let synbass_moog f g =
+  mix [saw f, square (f * 0.5) |> amp 0.6]
+  |> ladder (130 + 1250 * adsr 0.003 0.25 0.25 0.1 g) 0.45
+  |> amp (adsr 0.003 0.2 0.75 0.08 g)
+  |> amp 0.3548
+
+-- Acid (poly 1): squelchy, sliding, a resonant filter swept at every note
+let synbass_acid f g =
+  saw (glide 0.05 f)
+  |> ladder (150 + 2700 * perc 0.001 0.2 g) 0.82
+  |> amp (adsr 0.002 0.1 0.75 0.06 g)
+  |> amp 0.4786
+
+-- Reese (poly 1): two saws a long way out, rolling against each other, a filter moving slowly
+let synbass_reese f g =
+  let p = glide 0.04 f in
+  mix [saw (p * 0.985), saw (p * 1.015), sine p |> amp 0.9]
+  |> lowpass (260 + 480 * lfo 0.3) 0.25
+  |> drive 1.6
+  |> amp (adsr 0.012 0.1 0.9 0.1 g)
+  |> amp 0.1982
+
+-- Pure sub: for under everything. Barely there on laptop speakers
+let synbass_sub f g =
+  mix [sine f, tri f |> amp 0.14]
+  |> amp (adsr 0.008 0.1 0.9 0.09 g)
+  |> amp 0.2509
+
+-- Synthwave: eighths on a saw, a filter that blips open. Made for "a1*8"
+let synbass_wave f g =
+  saw f
+  |> lowpass (170 + 1150 * perc 0.001 0.14 g) 0.3
+  |> amp (adsr 0.002 0.12 0.55 0.05 g)
+  |> amp 0.4809
+
+-- A Juno: a pulse and a sub square, simple and thick
+let synbass_juno f g =
+  mix [pulse 0.4 f, square (f * 0.5) |> amp 0.7]
+  |> lowpass (480 + 850 * adsr 0.003 0.2 0.2 0.08 g) 0.15
+  |> amp (adsr 0.003 0.15 0.8 0.07 g)
+  |> amp 0.1605
+
+-- Solid FM: the DX bass, a hard attack over a clean sustained tone
+let synbass_fm f g =
+  mix [ pm (sine f * (1.1 + 2.3 * perc 0.001 0.18 g)) f
+      , pm (sine (f * 5) * 0.4 * perc 0.001 0.05 g) f |> amp 0.25
+      ]
+  |> amp (adsr 0.002 0.3 0.7 0.06 g)
+  |> amp 0.3075
+
+-- Growl (poly 1): driven saws and a resonant filter wobbling
+let synbass_growl f g =
+  let p = glide 0.03 f in
+  mix [saw (p * 0.995), saw (p * 1.005)]
+  |> drive 3
+  |> ladder (240 + 700 * lfo 2.2) 0.6
+  |> amp (adsr 0.005 0.1 0.9 0.08 g)
+  |> amp 0.3052

@@ -1,0 +1,4 @@
+-- A test song: sounds fired by hand (`live`), as a game or an instrument would
+let blip f g = sine f |> amp (perc 0.001 0.2 g * 0.4)
+let hum f g = saw f |> lowpass 600 0.2 |> amp (adsr 0.02 0.1 0.8 0.1 g * 0.2)
+let main = mix [live "blip" 6 blip "c5 e5 g5", live "hum" 3 hum "c3", live "pluck" 4 pluck "a4"] |> limit (db (-1))

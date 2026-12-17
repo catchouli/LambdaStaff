@@ -1,12 +1,16 @@
+[workspace]
+members = ["crates/music"]
+
 [package]
 name = "lambdastaff"
 description = "A sheet music composing app that plays its staves with instruments written in a small functional language"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 
 [dependencies]
-# The sound engine, from Stellar Swing 2's repo beside this one while this is a prototype (docs/plan.md)
-music = { path = "../StellarSwing2/crates/music" }
+# The sound engine and its language
+music = { path = "crates/music" }
 cpal = "0.18.2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -16,7 +20,13 @@ serde_json = "1"
 wry = "0.58"
 tao = "0.38"
 muda = "0.22"
+# The system's open and save dialogs
+rfd = { version = "0.18", default-features = false }
 
 # Sound is worked out as it plays: without this a debug build can't keep up
 [profile.dev]
 opt-level = 2
+
+# It runs on the audio thread, so it's worth the longer build
+[profile.release.package.music]
+codegen-units = 1
