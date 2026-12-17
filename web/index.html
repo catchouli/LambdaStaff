@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>LambdaStaff</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23262a35'/%3E%3Cpath d='M3 8h26M3 12h26M3 16h26M3 20h26M3 24h26' stroke='%23727a90'/%3E%3Cpath d='M10 4c4 0 4 3 5 6l6 17M15.500 14 9 27' fill='none' stroke='%23ffb454' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<header>
+  <div class="brand" title="LambdaStaff">
+    <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden="true">
+      <path class="lines" d="M0 8h64M0 14h64M0 20h64M0 26h64M0 32h64"/>
+      <path class="lambda" d="M12 3c5 0 6 4 7.500 8.500L27 37M19.500 17 10 37"/>
+    </svg>
+    <input id="title" aria-label="Title" spellcheck="false">
+  </div>
+  <div class="group">
+    <button id="play" title="Play from the cursor or selection, or stop (Space)">▶</button>
+    <button id="loop" title="Loop the selected bars, or the whole score (L)">Loop</button>
+    <button id="click" title="Metronome (K)">Click</button>
+    <output id="where">1.1</output>
+  </div>
+  <div class="group">
+    <label>♩ = <input id="bpm" type="number" min="20" max="400"></label>
+    <label>Time <select id="time"></select></label>
+    <label>Key <select id="key"></select></label>
+    <label>Bars <input id="bars" type="number" min="1" max="2000"></label>
+  </div>
+  <div class="group right">
+    <button id="undo" title="Undo (Cmd+Z)">↶</button>
+    <button id="redo" title="Redo (Shift+Cmd+Z)">↷</button>
+    <button id="code" title="The score as a song in the sound engine's language">λ</button>
+    <button id="help" title="Keys (?)">?</button>
+  </div>
+</header>
+<nav>
+  <button id="write" title="Write notes: A to G go in at the cursor (N; Esc to stop)">Write</button>
+  <div class="group" id="lengths"></div>
+  <div class="group">
+    <button id="dot" title="Dotted (.)"></button>
+    <button id="triplet" title="Triplet (U)">3</button>
+    <button id="tie" title="Tie: the last note goes on for this length (T)"></button>
+    <button id="rest" title="Rest (0)"></button>
+  </div>
+  <div class="group">
+    <button id="flat" title="The next note flat (-)">♭</button>
+    <button id="natural" title="The next note natural (=)">♮</button>
+    <button id="sharp" title="The next note sharp (+)">♯</button>
+    <button id="respell" title="Respell: G♯ as A♭ and back (J)">G♯⇄A♭</button>
+  </div>
+  <span id="say" role="status"></span>
+</nav>
+<main>
+  <aside>
+    <div id="staves"></div>
+    <button id="add">+ Add stave</button>
+  </aside>
+  <section id="paper">
+    <div id="sheet"><div id="music"></div><div id="over"></div></div>
+  </section>
+  <pre id="source" hidden></pre>
+</main>
+<dialog id="keys">
+  <h2>Keys</h2>
+  <dl>
+    <dt>N, Esc</dt><dd>start writing notes, stop</dd>
+    <dt>A to G</dt><dd>a note at the cursor, nearest the one before (Shift: added to the last one, as a chord)</dd>
+    <dt>2 to 7</dt><dd>32nd, 16th, eighth, quarter, half, whole (on a selected note: its length)</dd>
+    <dt>.</dt><dd>dotted</dd>
+    <dt>U</dt><dd>triplets, on or off</dd>
+    <dt>0</dt><dd>a rest</dd>
+    <dt>T</dt><dd>tie: the last note goes on for this length</dd>
+    <dt>- = +</dt><dd>the next note flat, natural, sharp</dd>
+    <dt>↑ ↓</dt><dd>up or down a semitone (Shift: a step of the key; Cmd: an octave)</dd>
+    <dt>J</dt><dd>respell: G♯ as A♭ and back</dd>
+    <dt>← →</dt><dd>the note before or after (Shift: select more)</dd>
+    <dt>Backspace</dt><dd>take out the last note, or what's selected</dd>
+    <dt>Cmd+C X V D</dt><dd>copy, cut, paste, and duplicate straight after</dd>
+    <dt>Cmd+Z</dt><dd>undo (Shift: redo)</dd>
+    <dt>Space</dt><dd>play from here, or stop and go back (Shift: from the start)</dd>
+    <dt>L, K</dt><dd>loop the selected bars; metronome</dd>
+    <dt>M, S</dt><dd>mute or solo the stave you're on</dd>
+  </dl>
+  <p>Click a note to select it, or an empty part of a bar for the whole bar; Shift+click selects from there to here, down the staves too. While writing, a click puts a note where you click.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+<script src="/verovio.js"></script>
+<script src="/app.js"></script>
+</html>

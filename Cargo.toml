@@ -1,0 +1,22 @@
+[package]
+name = "lambdastaff"
+description = "A sheet music composing app that plays its staves with instruments written in a small functional language"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# The sound engine, from Stellar Swing 2's repo beside this one while this is a prototype (docs/plan.md)
+music = { path = "../StellarSwing2/crates/music" }
+cpal = "0.18.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# The app's window. (On Linux it opens in the browser for now: a window there needs GTK)
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+wry = "0.58"
+tao = "0.38"
+muda = "0.22"
+
+# Sound is worked out as it plays: without this a debug build can't keep up
+[profile.dev]
+opt-level = 2

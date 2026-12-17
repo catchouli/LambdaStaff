@@ -1,0 +1,23 @@
+-- Instruments added to the sound engine's own (its prelude.song): each is a function of a frequency
+-- and a gate. Anything here of the shape `let NAME f g =` can be chosen for a stave.
+
+let knock = noise
+
+-- A kalimba: a metal tine struck by a thumb. A sine for the tine's note, with one a hair above it so
+-- the ring swells and fades a little; the tine's own high overtone, gone in a moment; and the tick
+-- of the nail. (From Stellar Swing 2's World 3)
+let keys_kalimba f g =
+  mix [ sine f
+      , sine (f * 1.004) |> amp 0.22
+      , sine (f * 5.4) |> amp (0.35 * perc 0.001 0.06 g)
+      , knock |> bandpass 2400 0.4 |> amp (0.25 * perc 0.0005 0.012 g)
+      ]
+  |> amp (perc 0.002 0.9 g * 0.16)
+
+-- An omnichord's strumplate: a plain square wave that starts at once and dies away by itself. A note
+-- rings for as long as it's written, so write a strum as quick notes tied on
+let keys_omnichord f g =
+  pulse 0.5 f
+  |> lowpass 2600 0.1
+  |> highpass 280 0
+  |> amp (perc 0.001 1.2 g * adsr 0.001 0 1 0.07 (g * 100 |> clamp 0 1) * 0.12)
