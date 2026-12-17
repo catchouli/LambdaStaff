@@ -12,6 +12,16 @@
     </svg>
     <input id="title" aria-label="Title" spellcheck="false">
   </div>
+  <div id="file-menu" hidden>
+    <button id="file" aria-haspopup="true" aria-expanded="false">File</button>
+    <div id="file-items" hidden>
+      <button data-do="new">New <small>⌘N</small></button>
+      <button data-do="open">Open… <small>⌘O</small></button>
+      <button data-do="save_as">Save as… <small>⇧⌘S</small></button>
+      <button data-do="export">Export .song… <small>⌘E</small></button>
+      <p id="file-name"></p>
+    </div>
+  </div>
   <div class="group">
     <button id="play" title="Play from the cursor or selection, or stop (Space)">▶</button>
     <button id="loop" title="Loop the selected bars, or the whole score (L)">Loop</button>
@@ -42,7 +52,7 @@
   <section id="code-panel" hidden>
     <header>
       <span>The score as code</span>
-      <button id="save-song" title="Save it beside the score, to use in the sound engine">Save .song</button>
+      <button id="save-song" title="Save it as a song for the sound engine (Cmd+E)">Export .song…</button>
       <button id="code-close" title="Close (Esc)" aria-label="Close">×</button>
     </header>
     <pre id="source"></pre>
@@ -84,6 +94,7 @@
     <dt>Cmd+Z</dt><dd>undo (Shift: redo)</dd>
     <dt>Space</dt><dd>play from here, or stop and go back (Shift: from the start)</dd>
     <dt>L, K</dt><dd>loop the selected bars; metronome</dd>
+    <dt>Cmd+N O S E</dt><dd>new score, open, save as another file (with Shift), export as a .song</dd>
     <dt>M, S</dt><dd>mute or solo the stave you're on</dd>
   </dl>
   <p>Click a note to select it, or an empty part of a bar for the whole bar; Shift+click selects from there to here, down the staves too. While writing, a click puts a note where you click.</p>

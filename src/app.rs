@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -17,6 +17,7 @@ use crate::{notate, song};
 const UNDOS: usize = 500;
 
 struct Doc {
+    path: PathBuf,
     score: Score,
     undo: Vec<Score>,
     redo: Vec<Score>,
@@ -25,8 +26,30 @@ struct Doc {
     keys: String,
 }
 
+/// A score's file: its extension, and the name it has till it's given one
+pub const KIND: &str = "lstaff";
+const UNTITLED: &str = "Untitled";
+
+/// A file to be asked for
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ask {
+    Open,
+    SaveAs,
+    Export,
+}
+
+/// The app's window, as far as the score's concerned
+pub trait Window: Send + Sync {
+    /// Asks for a file, starting from a folder and a name for it; none if it's cancelled
+    fn pick(&self, what: Ask, dir: &Path, name: &str) -> Option<PathBuf>;
+    /// The score's file is this one now
+    fn named(&self, path: &Path);
+}
+
 pub struct App {
-    path: PathBuf,
+    /// None in a browser
+    pub window: OnceLock<Box<dyn Window>>,
     doc: Mutex<Doc>,
     pub player: Arc<Mutex<Player>>,
     sr: f32,
@@ -58,14 +81,35 @@ pub fn read(path: &Path) -> Result<Score, String> {
     Ok(score)
 }
 
+/// Saved beside itself first, so a crash half way can't lose what was there
+fn write(path: &Path, score: &Score) -> Result<(), String> {
+    let part = path.with_extension(format!("{KIND}.part"));
+    let text = serde_json::to_string(score).map_err(|e| e.to_string())?;
+    std::fs::write(&part, text)
+        .and_then(|_| std::fs::rename(&part, path))
+        .map_err(|e| format!("couldn't save {}: {e}", path.display()))
+}
+
+/// A path chosen in a dialog, with its extension if it was left off. (The dialog asks before one
+/// that's there is written over, but not about the name it has once that's added.)
+fn with_kind(path: PathBuf, kind: &str) -> Result<PathBuf, String> {
+    if path.extension().is_some_and(|e| e == kind) {
+        return Ok(path);
+    }
+    let mut name = path.into_os_string();
+    name.push(format!(".{kind}"));
+    let path = PathBuf::from(name);
+    if path.exists() { Err(format!("{} is already there", path.display())) } else { Ok(path) }
+}
+
 impl App {
     pub fn new(path: PathBuf, score: Score, sr: f32) -> Result<Arc<App>, String> {
         let mut player = Player::new(pair(&score, sr)?);
         player.end = song::cycle(score.used());
         let (changed, changes) = std::sync::mpsc::channel();
         let app = Arc::new(App {
-            path,
-            doc: Mutex::new(Doc { score, undo: Vec::new(), redo: Vec::new(), click: false, keys: String::new() }),
+            window: OnceLock::new(),
+            doc: Mutex::new(Doc { path, score, undo: Vec::new(), redo: Vec::new(), click: false, keys: String::new() }),
             player: Arc::new(Mutex::new(player)),
             sr,
             changed,
@@ -105,15 +149,9 @@ impl App {
         p.set_click(doc.click);
     }
 
-    /// Saved beside itself first, so a crash half way can't lose what was there
-    fn save(&self, score: &Score) {
-        let write = || {
-            let part = self.path.with_extension("lstaff.part");
-            std::fs::write(&part, serde_json::to_string(score).map_err(std::io::Error::other)?)?;
-            std::fs::rename(&part, &self.path)
-        };
-        if let Err(e) = write() {
-            *self.trouble.lock().unwrap() = Some(format!("couldn't save: {e}"));
+    fn save(&self, doc: &Doc) {
+        if let Err(e) = write(&doc.path, &doc.score) {
+            *self.trouble.lock().unwrap() = Some(e);
         }
     }
 
@@ -123,7 +161,8 @@ impl App {
         json!({
             "ok": true, "score": doc.score, "mei": mei, "items": items, "bar": doc.score.bar(),
             "used": doc.score.used(), "done": done, "undo": !doc.undo.is_empty(), "redo": !doc.redo.is_empty(),
-            "click": doc.click, "file": self.path.display().to_string(),
+            "click": doc.click, "file": doc.path.file_name().unwrap_or_default().to_string_lossy(), "window": self.window.get().is_some(),
+            "named": !doc.path.file_stem().unwrap_or_default().to_string_lossy().starts_with("untitled"),
         })
     }
 
@@ -142,7 +181,7 @@ impl App {
                 doc.undo.remove(0);
             }
             doc.redo.clear();
-            self.save(&doc.score);
+            self.save(&doc);
             let _ = self.changed.send(());
         }
         Ok(self.see(&doc, done))
@@ -151,6 +190,7 @@ impl App {
     pub fn undo(&self, back: bool) -> Value {
         let mut doc = self.doc.lock().unwrap();
         let Doc { score, undo, redo, .. } = &mut *doc;
+        let mut moved = false;
         let (from, to) = if back { (undo, redo) } else { (redo, undo) };
         if let Some(mut s) = from.pop() {
             // The mix isn't undone
@@ -160,7 +200,10 @@ impl App {
                 }
             }
             to.push(std::mem::replace(score, s));
-            self.save(score);
+            moved = true;
+        }
+        if moved {
+            self.save(&doc);
             let _ = self.changed.send(());
         }
         self.see(&doc, Done::default())
@@ -175,7 +218,7 @@ impl App {
         s.mute = mix.mute.unwrap_or(s.mute);
         s.solo = mix.solo.unwrap_or(s.solo);
         Self::set_mix(&doc, &mut self.player.lock().unwrap());
-        self.save(&doc.score);
+        self.save(&doc);
         Ok(json!({ "ok": true, "staves": doc.score.staves.iter()
             .map(|s| json!({ "volume": s.volume, "mute": s.mute, "solo": s.solo })).collect::<Vec<_>>() }))
     }
@@ -190,19 +233,95 @@ impl App {
         song::source(&self.doc.lock().unwrap().score, false)
     }
 
-    /// Writes the song beside the score, over one written before but not over anyone else's
-    pub fn save_song(&self) -> Result<String, String> {
-        let path = self.path.with_extension("song");
-        let name = path.display().to_string();
-        match std::fs::read_to_string(&path) {
-            Ok(text) if !text.lines().next().is_some_and(|l| l.ends_with(song::MADE_BY)) => {
-                return Err(format!("{name} is already there, and wasn't made here: it's been left alone"));
-            }
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{name}: {e}")),
-            _ => {}
+    /// Another score in place of this one, which is saved already
+    fn show(&self, doc: &mut Doc, path: PathBuf, score: Score) -> Value {
+        doc.path = path;
+        doc.score = score;
+        doc.undo.clear();
+        doc.redo.clear();
+        {
+            let mut p = self.player.lock().unwrap();
+            p.looping = None;
+            p.from = 0.0;
+            p.stop();
         }
+        *self.trouble.lock().unwrap() = None;
+        let _ = self.changed.send(());
+        self.named(doc);
+        self.see(doc, Done::default())
+    }
+
+    /// The score's file is another one now: for the window's title, and to open next time
+    fn named(&self, doc: &Doc) {
+        if let Some(window) = self.window.get() {
+            window.named(&doc.path);
+        }
+    }
+
+    /// A new score beside this one
+    pub fn new_score(&self) -> Result<Value, String> {
+        let mut doc = self.doc.lock().unwrap();
+        let dir = doc.path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let name = |n| if n == 1 { format!("untitled.{KIND}") } else { format!("untitled-{n}.{KIND}") };
+        let path = (1..).map(|n| dir.join(name(n))).find(|p| !p.exists()).expect("a name that's free");
+        let score = Score::new();
+        write(&path, &score)?;
+        Ok(self.show(&mut doc, path, score))
+    }
+
+    pub fn open(&self, path: PathBuf) -> Result<Value, String> {
+        let score = read(&path)?;
+        Ok(self.show(&mut self.doc.lock().unwrap(), path, score))
+    }
+
+    /// Saves the score as another file, which is the one worked on from then on
+    pub fn save_as(&self, path: PathBuf) -> Result<Value, String> {
+        let path = with_kind(path, KIND)?;
+        let mut doc = self.doc.lock().unwrap();
+        let mut score = doc.score.clone();
+        // It takes its file's name, if it hasn't one of its own
+        if score.title == UNTITLED
+            && let Some(name) = path.file_stem()
+        {
+            score.title = name.to_string_lossy().into_owned();
+        }
+        write(&path, &score)?;
+        doc.score = score;
+        doc.path = path;
+        self.named(&doc);
+        Ok(self.see(&doc, Done::default()))
+    }
+
+    /// Writes the score as a song
+    pub fn export(&self, path: PathBuf) -> Result<Value, String> {
+        let path = with_kind(path, "song")?;
+        let name = path.display().to_string();
         std::fs::write(&path, self.song()).map_err(|e| format!("couldn't save {name}: {e}"))?;
-        Ok(name)
+        Ok(json!({ "ok": true, "saved": name }))
+    }
+
+    /// Asks for a file in the window, and does with it what was asked. Nothing, if none's chosen.
+    pub fn ask(&self, what: Ask) -> Result<Value, String> {
+        let window = self.window.get().ok_or("that needs the app's own window, not the browser")?;
+        let (dir, name) = {
+            let doc = self.doc.lock().unwrap();
+            let dir = doc.path.parent().unwrap_or(Path::new("")).to_path_buf();
+            // (A title can have what a file's name can't)
+            let name: String = doc
+                .score
+                .title
+                .chars()
+                .map(|c| if "/\\:*?\"<>|".contains(c) || c.is_control() { '-' } else { c })
+                .collect();
+            (dir, name)
+        };
+        // (Not holding the score: the page still asks where it is while the dialog's up)
+        let Some(path) = window.pick(what, &dir, &name) else { return Ok(json!({ "ok": true, "cancelled": true })) };
+        match what {
+            Ask::Open => self.open(path),
+            Ask::SaveAs => self.save_as(path),
+            Ask::Export => self.export(path),
+        }
     }
 
     pub fn state(&self) -> Value {
@@ -243,5 +362,50 @@ impl App {
             }
         });
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Saved as another file, opened again, exported: nothing lost, and nothing else written over
+    #[test]
+    fn files() {
+        let dir = std::env::temp_dir().join(format!("lambdastaff-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let app = App::new(dir.join("untitled.lstaff"), Score::new(), 48000.0).unwrap();
+        // G sharp tied over a barline, and a triplet
+        for e in [
+            r#"{"op":"put","stave":0,"tick":336,"length":48,"triplet":false,"pitches":[{"step":4,"alter":1,"oct":4}]}"#,
+            r#"{"op":"put","stave":1,"tick":0,"length":48,"triplet":true,"pitches":[{"step":5,"alter":-1,"oct":2}]}"#,
+        ] {
+            app.edit(serde_json::from_str(e).unwrap()).unwrap();
+        }
+        let id = app.doc.lock().unwrap().score.staves[0].events[0].id;
+        app.edit(Edit::Tie { stave: 0, event: id, length: 96, triplet: false }).unwrap();
+        // The extension's put on, and the title taken from the name
+        app.save_as(dir.join("My tune")).unwrap();
+        let saved = app.doc.lock().unwrap().score.clone();
+        assert_eq!((saved.title.as_str(), read(&dir.join("My tune.lstaff")).unwrap() == saved), ("My tune", true));
+        // Edits go to the new file, and the old one's as it was
+        app.edit(Edit::Bars { bars: 12 }).unwrap();
+        assert_eq!(read(&dir.join("My tune.lstaff")).unwrap().bars, 12);
+        assert_eq!(read(&dir.join("untitled.lstaff")).unwrap().bars, 8);
+        // New doesn't write over the untitled one there
+        app.new_score().unwrap();
+        assert!(dir.join("untitled-2.lstaff").exists());
+        assert!(app.doc.lock().unwrap().score.staves[0].events.is_empty());
+        app.open(dir.join("My tune.lstaff")).unwrap();
+        assert_eq!(app.doc.lock().unwrap().score.staves, saved.staves);
+        // Something that isn't a score leaves the one that's open
+        std::fs::write(dir.join("bad.lstaff"), "{}").unwrap();
+        assert!(app.open(dir.join("bad.lstaff")).is_err());
+        assert_eq!(app.doc.lock().unwrap().score.title, "My tune");
+        app.export(dir.join("tune.song")).unwrap();
+        music::compile(&std::fs::read_to_string(dir.join("tune.song")).unwrap(), 48000.0).unwrap();
+        // An extension that wasn't typed isn't a way round being asked
+        assert!(app.export(dir.join("tune")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

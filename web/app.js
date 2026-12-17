@@ -472,9 +472,30 @@ function code(on) {
   draw();
 }
 
-async function saveSong() {
-  const r = await post("/save_song");
-  say(r.ok ? `saved ${r.file}` : r.msg);
+/// The File menu's, here and in the menu bar (src/window.rs, by these names)
+function file(what) {
+  then(async () => {
+    $("file-items").hidden = true;
+    $("file").setAttribute("aria-expanded", "false");
+    document.activeElement?.blur?.();
+    // Every change is saved as it's made: all there is to do is give it a name
+    if (what === "save") {
+      if (view.named) return say(`${view.file} is saved: every change is, as you make it`);
+      what = "save_as";
+    }
+    const v = await (what === "new" ? post("/new") : post("/ask", what));
+    if (!v.ok) return say(v.msg);
+    if (v.cancelled) return;
+    if (v.saved) return say(`exported ${v.saved}`);
+    if (what !== "save_as") {
+      writing = false; sel = anchor = last = null; at = { stave: 0, tick: 0 };
+      $("paper").scrollTop = 0;
+    }
+    see(v);
+    say(what === "save_as" ? `saved as ${v.file}` : "");
+    await state();
+    overlay();
+  });
 }
 
 // ---- The panels
@@ -495,6 +516,7 @@ function show() {
   const s = view.score;
   const set = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
   set("title", s.title); set("bpm", s.bpm); set("time", `${s.beats}/${s.beat_type}`); set("key", s.key); set("bars", s.bars);
+  $("file-name").textContent = `${view.file}: saved as you go`;
   document.title = `${s.title} · LambdaStaff`;
   $("undo").disabled = !view.undo; $("redo").disabled = !view.redo;
   $("click").classList.toggle("on", view.click);
@@ -690,6 +712,8 @@ document.addEventListener("keydown", e => {
 function button(id, f) { $(id).onclick = () => { $(id).blur(); then(f); }; }
 
 async function start() {
+  instruments = await (await fetch("/instruments")).json();
+  see(await (await fetch("/view")).json());
   // Longest first, each block narrower than the last as its note is shorter
   for (const [l, k, name] of [...lengths].reverse()) {
     const b = document.createElement("button");
@@ -711,7 +735,16 @@ async function start() {
   button("help", actions["?"]);
   button("code", () => code($("code-panel").hidden));
   button("code-close", () => code(false));
-  button("save-song", saveSong);
+  $("save-song").onclick = () => file("export");
+  $("save-song").hidden = !view.window;
+  $("file-menu").hidden = !view.window;
+  $("file").onclick = () => {
+    $("file-items").hidden = !$("file-items").hidden;
+    $("file").setAttribute("aria-expanded", String(!$("file-items").hidden));
+    $("file").blur();
+  };
+  for (const b of $("file-items").querySelectorAll("button")) b.onclick = () => file(b.dataset.do);
+  document.addEventListener("pointerdown", e => { if (!$("file-menu").contains(e.target)) $("file-items").hidden = true; });
   button("add", () => edit({ op: "add_stave", name: `Stave ${view.score.staves.length + 1}`, instrument: "keys_kalimba", clef: "treble" }));
   const set = (id, f) => $(id).onchange = () => { const v = $(id).value; $(id).blur(); then(async () => { await edit(f(v)); show(); }); };
   set("title", v => ({ op: "set", title: v }));
@@ -720,8 +753,7 @@ async function start() {
   set("key", v => ({ op: "set", key: +v }));
   set("bars", v => ({ op: "bars", bars: Math.round(+v) }));
 
-  instruments = await (await fetch("/instruments")).json();
-  see(await (await fetch("/view")).json());
+  show();
   say("drawing…");
   await engraver;
   toolkit = new verovio.toolkit();

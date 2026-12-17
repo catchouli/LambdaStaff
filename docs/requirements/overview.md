@@ -27,11 +27,16 @@ there to written music. Making it work, and very usable, comes before everything
 - Each stave's instrument is chosen from the library. (Done)
 - Play, loop, mute and solo, as in a DAW: Ableton Live is the reference for how they should feel. (A start)
 
+## Files
+
+- A score saved in its own format, losing nothing, and opened again; and exported as a `.song`. (Done)
+- It works on its own, without the repo the sound engine came from. (Done)
+
 ## The language
 
 - Later, in the app: define your own instruments, arpeggios and more. First the app has to be good.
 - The score is in the app's own format (`.lstaff`), and is turned into a `.song` for the sound engine: seen
-  and saved from the λ button. One way only: a `.song` isn't read back. (Done)
+  with the λ button, and exported from the File menu. One way only: a `.song` isn't read back. (Done)
 
 ## The look
 

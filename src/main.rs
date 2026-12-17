@@ -14,7 +14,7 @@ use std::net::TcpListener;
 use std::path::PathBuf;
 
 const USAGE: &str = "usage: lambdastaff [SCORE.lstaff] [--browser] [--port N] [--no-open] [--silent]
-  opens a score (made if it isn't there; scores/untitled.lstaff if none's given) in a window of its
+  opens a score (made if it isn't there; the one that was open last if none's given) in a window of its
   own. Every change is saved as it's made. --browser opens it in the browser instead, and --no-open
   in neither; --port is where it listens (any free one unless it's given or in the browser);
   --silent makes no sound.";
@@ -40,8 +40,15 @@ fn run() -> Result<(), String> {
             _ => return Err(USAGE.into()),
         }
     }
-    let path = path.unwrap_or_else(|| "scores/untitled.lstaff".into());
-    let score = if path.exists() { app::read(&path)? } else { score::Score::new() };
+    // With none given, the one that was open last
+    let last = path.is_none().then(last_open).flatten().and_then(|p| Some((app::read(&p).ok()?, p)));
+    let (score, path) = match last {
+        Some(last) => last,
+        None => {
+            let path = path.unwrap_or_else(|| "scores/untitled.lstaff".into());
+            (if path.exists() { app::read(&path)? } else { score::Score::new() }, path)
+        }
+    };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -55,8 +62,9 @@ fn run() -> Result<(), String> {
     println!("{} is open at {url}", path.display());
     #[cfg(not(target_os = "linux"))]
     if open && !browser {
-        std::thread::spawn(move || server::serve(listener, app));
-        return window::run(&url);
+        let serving = app.clone();
+        std::thread::spawn(move || server::serve(listener, serving));
+        return window::run(&url, &app, &path);
     }
     if open {
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
@@ -64,4 +72,32 @@ fn run() -> Result<(), String> {
     }
     server::serve(listener, app);
     Ok(())
+}
+
+/// Where the name of the score that's open is kept, for next time
+fn last_file() -> Option<PathBuf> {
+    let home = |var: &str, rest: &str| Some(PathBuf::from(std::env::var_os(var)?).join(rest));
+    let dir = if cfg!(target_os = "macos") {
+        home("HOME", "Library/Application Support/LambdaStaff")
+    } else if cfg!(windows) {
+        home("APPDATA", "LambdaStaff")
+    } else {
+        home("HOME", ".local/state/lambdastaff")
+    };
+    Some(dir?.join("last-open"))
+}
+
+fn last_open() -> Option<PathBuf> {
+    Some(PathBuf::from(std::fs::read_to_string(last_file()?).ok()?))
+}
+
+/// (If it can't be kept, the next time just starts somewhere else)
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn remember(path: &std::path::Path) {
+    if let (Some(file), Ok(path)) = (last_file(), std::path::absolute(path))
+        && let Some(dir) = file.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+    {
+        let _ = std::fs::write(&file, path.to_string_lossy().as_bytes());
+    }
 }
