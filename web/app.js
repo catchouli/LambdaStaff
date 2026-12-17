@@ -143,23 +143,36 @@ function overlay() {
     over.append(d);
     return d;
   };
+  // Bar by bar: f(bar, left, right, whether it's the first of them, and the last)
   const spans = (t0, t1, f) => {
-    for (let b = Math.floor(t0 / view.bar); b * view.bar < t1 && b < view.score.bars; b++) {
+    const first = Math.floor(t0 / view.bar);
+    for (let b = first; b * view.bar < t1 && b < view.score.bars; b++) {
       const a = t0 <= b * view.bar ? places.staves[0][b]?.l : xOf(t0, b)?.x - 8;
       const z = t1 >= (b + 1) * view.bar ? places.staves[0][b]?.r : xOf(t1, b)?.x - 8;
-      if (a != null && z != null) f(b, a, Math.max(z, a + 10));
+      if (a != null && z != null) f(b, a, Math.max(z, a + 10), b === first, (b + 1) * view.bar >= t1);
     }
   };
   if (sel && !writing) {
-    spans(sel.t0, sel.t1, (b, l, r) => {
+    // In brackets, as an expression would be
+    spans(sel.t0, sel.t1, (b, l, r, first, end) => {
       const a = places.staves[sel.s0]?.[b], z = places.staves[sel.s1]?.[b];
-      if (a && z) put("sel", l, a.t - 14, r - l, z.b - a.t + 28);
+      if (!a || !z) return;
+      const t = a.t - 16, h = z.b - a.t + 32;
+      put("sel", l, t, r - l, h);
+      if (first) put("open", l - 5, t, 9, h);
+      if (end) put("close", r - 4, t, 9, h);
     });
   }
-  if (play.loop) spans(play.loop[0], play.loop[1], (b, l, r) => put("loop", l, places.staves[0][b].t - 30, r - l, 5));
+  if (play.loop) spans(play.loop[0], play.loop[1], (b, l, r) => put("loop", l, places.staves[0][b].t - 42, r - l, 5));
   if (writing) {
     const c = xOf(at.tick), p = c && places.staves[at.stave]?.[c.bar];
-    if (p) put("cursor", c.x - 9, p.t - 12, 18, p.b - p.t + 24);
+    if (p) {
+      put("caret", c.x - 10, p.t - 14, null, p.b - p.t + 28);
+      // Under it, how far the next note goes (in this bar)
+      const end = Math.min(at.tick + (triplet ? written() * 2 / 3 : written()), (c.bar + 1) * view.bar);
+      const to = xOf(end, c.bar)?.x;
+      if (to) put("reach", c.x - 10, p.b + 14, Math.max(8, to - c.x - 2), 4);
+    }
   }
   headEl = put("head", 0, 0, null, 0);
   head();
@@ -327,6 +340,7 @@ async function setLength(l) {
 /// A selected note takes the length picked
 async function relength() {
   show();
+  if (writing) overlay();
   const list = writing ? [] : events(sel);
   if (list.length !== 1) return;
   const e = list[0], s = sel.s0, inside = stave(s).triplets.some(t => e.start >= t.start && e.start < t.start + 2 * t.unit);
@@ -450,6 +464,19 @@ async function metronome() {
   show();
 }
 
+/// The panel with the score as code, shown or not
+function code(on) {
+  $("code-panel").hidden = !on;
+  $("code").classList.toggle("on", on);
+  show();
+  draw();
+}
+
+async function saveSong() {
+  const r = await post("/save_song");
+  say(r.ok ? `saved ${r.file}` : r.msg);
+}
+
 // ---- The panels
 
 const glyph = {
@@ -462,7 +489,6 @@ const glyph = {
   },
   dot: `<svg viewBox="0 0 17 26"><ellipse cx="5" cy="19" rx="4" ry="3" transform="rotate(-20 5 19)" fill="currentColor"/><path d="M9 18V3" stroke-width="1.400"/><circle cx="14" cy="18" r="1.500" fill="currentColor"/></svg>`,
   tie: `<svg viewBox="0 0 26 26" style="width:22px"><ellipse cx="5" cy="12" rx="3.500" ry="2.600" fill="currentColor"/><ellipse cx="21" cy="12" rx="3.500" ry="2.600" fill="currentColor"/><path d="M5 17q8 7 16 0" fill="none" stroke-width="1.800"/></svg>`,
-  rest: `<svg viewBox="0 0 17 26"><path d="M6 3l5 6q-4 4 0 8-6-1-3 5" fill="none" stroke-width="2.200" stroke-linejoin="round"/></svg>`,
 };
 
 function show() {
@@ -479,7 +505,7 @@ function show() {
   [["flat", -1], ["natural", 0], ["sharp", 1]].forEach(([id, a]) => $(id).classList.toggle("on", sign === a));
   if (!$("staves").contains(document.activeElement) || $("staves").children.length !== s.staves.length) showStaves();
   else [...$("staves").children].forEach((el, i) => marks(el, i));
-  if (!$("source").hidden) fetch("/song").then(r => r.text()).then(t => $("source").textContent = t);
+  if (!$("code-panel").hidden) fetch("/song").then(r => r.text()).then(t => $("source").textContent = t);
 }
 
 function marks(el, i) {
@@ -600,9 +626,9 @@ $("sheet").addEventListener("pointerleave", () => ghost?.remove());
 
 const actions = {
   n: () => write(!writing),
-  escape: () => { if (writing) write(false); else { sel = anchor = null; overlay(); } },
+  escape: () => { if (!$("code-panel").hidden) code(false); else if (writing) write(false); else { sel = anchor = null; overlay(); } },
   ".": () => { dotted = !dotted; return relength(); },
-  u: () => { triplet = !triplet; show(); },
+  u: () => { triplet = !triplet; show(); overlay(); },
   t: tie,
   0: () => writing ? put([]) : say("press N to write notes and rests"),
   "-": () => { sign = sign === -1 ? null : -1; show(); },
@@ -664,13 +690,15 @@ document.addEventListener("keydown", e => {
 function button(id, f) { $(id).onclick = () => { $(id).blur(); then(f); }; }
 
 async function start() {
-  for (const [l, k, name] of lengths) {
+  // Longest first, each block narrower than the last as its note is shorter
+  for (const [l, k, name] of [...lengths].reverse()) {
     const b = document.createElement("button");
-    b.innerHTML = glyph.note(l); b.title = `${name} (${k})`; b.dataset.length = l;
+    b.innerHTML = `${glyph.note(l)}<small>${k}</small>`; b.title = `${name} (${k})`; b.dataset.length = l;
+    b.style.width = `${34 + 68 * Math.sqrt(l / 384) ** 1.5}px`;
     b.onclick = () => { b.blur(); then(() => setLength(l)); };
     $("lengths").append(b);
   }
-  $("dot").innerHTML = glyph.dot; $("tie").innerHTML = glyph.tie; $("rest").innerHTML = glyph.rest;
+  $("dot").innerHTML = glyph.dot; $("tie").innerHTML = glyph.tie;
   $("time").append(...["2/4", "3/4", "4/4", "5/4", "7/4", "3/8", "6/8", "7/8", "9/8", "12/8"].map(t => new Option(t)));
   const major = ["C♭", "G♭", "D♭", "A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯"];
   const minor = ["A♭", "E♭", "B♭", "F", "C", "G", "D", "A", "E", "B", "F♯", "C♯", "G♯", "D♯", "A♯"];
@@ -681,7 +709,9 @@ async function start() {
   button("undo", async () => { see(await post("/undo")); last = null; tidyCursor(); overlay(); });
   button("redo", async () => { see(await post("/redo")); last = null; tidyCursor(); overlay(); });
   button("help", actions["?"]);
-  button("code", () => { $("source").hidden = !$("source").hidden; $("code").classList.toggle("on", !$("source").hidden); show(); draw(); });
+  button("code", () => code($("code-panel").hidden));
+  button("code-close", () => code(false));
+  button("save-song", saveSong);
   button("add", () => edit({ op: "add_stave", name: `Stave ${view.score.staves.length + 1}`, instrument: "keys_kalimba", clef: "treble" }));
   const set = (id, f) => $(id).onchange = () => { const v = $(id).value; $(id).blur(); then(async () => { await edit(f(v)); show(); }); };
   set("title", v => ({ op: "set", title: v }));

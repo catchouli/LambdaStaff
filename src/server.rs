@@ -102,6 +102,7 @@ fn change(app: &Arc<App>, path: &str, body: &[u8]) -> Result<Value, String> {
         "/undo" => Ok(app.undo(true)),
         "/redo" => Ok(app.undo(false)),
         "/mix" => app.mix(read(body)?),
+        "/save_song" => Ok(json!({ "ok": true, "file": app.save_song()? })),
         "/click" => {
             app.click(read(body)?);
             fine

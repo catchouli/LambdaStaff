@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>LambdaStaff</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23262a35'/%3E%3Cpath d='M3 8h26M3 12h26M3 16h26M3 20h26M3 24h26' stroke='%23727a90'/%3E%3Cpath d='M10 4c4 0 4 3 5 6l6 17M15.500 14 9 27' fill='none' stroke='%23ffb454' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23221a2e'/%3E%3Cpath d='M3 8h26M3 12h26M3 16h26M3 20h26M3 24h26' stroke='%238a7ba3'/%3E%3Cpath d='M10 4c4 0 4 3 5 6l6 17M15.500 14 9 27' fill='none' stroke='%23ffb13d' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 <header>
   <div class="brand" title="LambdaStaff">
@@ -31,23 +31,6 @@
     <button id="help" title="Keys (?)">?</button>
   </div>
 </header>
-<nav>
-  <button id="write" title="Write notes: A to G go in at the cursor (N; Esc to stop)">Write</button>
-  <div class="group" id="lengths"></div>
-  <div class="group">
-    <button id="dot" title="Dotted (.)"></button>
-    <button id="triplet" title="Triplet (U)">3</button>
-    <button id="tie" title="Tie: the last note goes on for this length (T)"></button>
-    <button id="rest" title="Rest (0)"></button>
-  </div>
-  <div class="group">
-    <button id="flat" title="The next note flat (-)">♭</button>
-    <button id="natural" title="The next note natural (=)">♮</button>
-    <button id="sharp" title="The next note sharp (+)">♯</button>
-    <button id="respell" title="Respell: G♯ as A♭ and back (J)">G♯⇄A♭</button>
-  </div>
-  <span id="say" role="status"></span>
-</nav>
 <main>
   <aside>
     <div id="staves"></div>
@@ -56,8 +39,32 @@
   <section id="paper">
     <div id="sheet"><div id="music"></div><div id="over"></div></div>
   </section>
-  <pre id="source" hidden></pre>
+  <section id="code-panel" hidden>
+    <header>
+      <span>The score as code</span>
+      <button id="save-song" title="Save it beside the score, to use in the sound engine">Save .song</button>
+      <button id="code-close" title="Close (Esc)" aria-label="Close">×</button>
+    </header>
+    <pre id="source"></pre>
+  </section>
 </main>
+<footer>
+  <button id="write" title="Write notes: A to G go in at the cursor (N; Esc to stop)"><b>λ</b> Write</button>
+  <div id="lengths" role="group" aria-label="Note length"></div>
+  <div class="pill">
+    <button id="dot" title="Dotted (.)"></button>
+    <button id="triplet" title="Triplets (U)">3:2</button>
+    <button id="tie" title="Tie: the last note goes on for this length (T)"></button>
+    <button id="rest" title="Rest (0)">rest</button>
+  </div>
+  <div class="pill">
+    <button id="flat" title="The next note flat (-)">♭</button>
+    <button id="natural" title="The next note natural (=)">♮</button>
+    <button id="sharp" title="The next note sharp (+)">♯</button>
+    <button id="respell" title="Respell: G♯ as A♭ and back (J)">G♯ ⇄ A♭</button>
+  </div>
+  <span id="say" role="status"></span>
+</footer>
 <dialog id="keys">
   <h2>Keys</h2>
   <dl>

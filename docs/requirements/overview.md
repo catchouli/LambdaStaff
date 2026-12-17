@@ -13,6 +13,8 @@ there to written music. Making it work, and very usable, comes before everything
 - Notes and rests from a whole down to a 32nd, dotted too, with ties and triplets. (Done)
 - As many staves as the piece has instruments. (Done, up to 32)
 - No bass tab.
+- **Loops**, in standard notation: a phrase that goes round, written as a loop in the song too rather than
+  as its notes over and over. (Wishlist, 2026-12-17; not needed for a first version)
 - MuseScore's pieces brought in, by MusicXML. (Later)
 
 ## Putting notes in
@@ -28,8 +30,13 @@ there to written music. Making it work, and very usable, comes before everything
 ## The language
 
 - Later, in the app: define your own instruments, arpeggios and more. First the app has to be good.
-- The score can be seen as a song in the language. (Done, to read only)
+- The score is in the app's own format (`.lstaff`), and is turned into a `.song` for the sound engine: seen
+  and saved from the λ button. One way only: a `.song` isn't read back. (Done)
 
 ## The look
 
+- Its own, not MuseScore's (2026-12-17): the keys and the way it works stay as they are, as they're what
+  makes it quick to use, but how it looks is ours. What's selected is in brackets, note lengths are a
+  strip of narrowing blocks along the bottom, and the colours are plum and marigold, with raspberry
+  for what's being worked on.
 - The logo: staff lines, with a lambda where the clef would be.

@@ -8,6 +8,9 @@ use crate::score::{QUARTER, Score, Stave};
 /// Instruments of this app's own, added to the engine's
 const EXTRA: &str = include_str!("../instruments/extra.song");
 
+/// How the first line of a song made here ends
+pub const MADE_BY: &str = "written by LambdaStaff from the score";
+
 /// Beats in one of the engine's bars, whatever the score's time signature: its time goes by these
 const CYCLE: u32 = 4 * QUARTER;
 
@@ -70,7 +73,7 @@ fn binding(s: &Stave) -> String {
 pub fn source(score: &Score, live: bool) -> String {
     let mut x = String::new();
     if !live {
-        let _ = writeln!(x, "-- {}: written by LambdaStaff from the score\n", score.title.replace('\n', " "));
+        let _ = writeln!(x, "-- {}: {MADE_BY}\n", score.title.replace(['\n', '\r'], " "));
     }
     let _ = writeln!(x, "let bpm = {}", number(score.bpm));
     let used = score.used();

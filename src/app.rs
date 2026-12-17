@@ -190,6 +190,21 @@ impl App {
         song::source(&self.doc.lock().unwrap().score, false)
     }
 
+    /// Writes the song beside the score, over one written before but not over anyone else's
+    pub fn save_song(&self) -> Result<String, String> {
+        let path = self.path.with_extension("song");
+        let name = path.display().to_string();
+        match std::fs::read_to_string(&path) {
+            Ok(text) if !text.lines().next().is_some_and(|l| l.ends_with(song::MADE_BY)) => {
+                return Err(format!("{name} is already there, and wasn't made here: it's been left alone"));
+            }
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(format!("{name}: {e}")),
+            _ => {}
+        }
+        std::fs::write(&path, self.song()).map_err(|e| format!("couldn't save {name}: {e}"))?;
+        Ok(name)
+    }
+
     pub fn state(&self) -> Value {
         let trouble = self.trouble.lock().unwrap().clone();
         let p = self.player.lock().unwrap();
