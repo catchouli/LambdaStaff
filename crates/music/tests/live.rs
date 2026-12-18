@@ -107,3 +107,21 @@ fn letting_go_with_the_queue_full_never_allocates() {
     let made = ALLOCATIONS.load(Ordering::Relaxed) - before;
     assert_eq!(made, 0, "{made} allocations");
 }
+
+/// Let go of in the block it was held in (both came while the audio thread was busy), a sound stops
+#[test]
+fn held_and_let_go_of_at_once_stops() {
+    let _turn = ONE_AT_A_TIME.lock().unwrap();
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/songs/effects.song")).unwrap();
+    let mut song = music::compile(&source, 48000.0).unwrap();
+    for live in 0..song.live_names().len() {
+        song.hold(live, 0.0, 1.0);
+        song.release(live);
+    }
+    let mut out = vec![0.0f32; 48000];
+    for _ in 0..20 {
+        song.fill(&mut out);
+    }
+    let left = out.iter().fold(0.0f32, |a, x| a.max(x.abs()));
+    assert!(left < 0.001, "still sounding: {left}");
+}

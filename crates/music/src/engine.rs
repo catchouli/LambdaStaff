@@ -385,8 +385,11 @@ impl Song {
                 if self.pending.len() == self.pending.capacity() {
                     return;
                 }
-                v.off_at = now;
-                self.pending.push(Change { at: now, slot: v.gate, value: 0.0, note: None });
+                // (Never before its gate's opened, a sample after it starts: let go of in the block it
+                // was held in, it opened after it was shut, and sounded for ever)
+                let at = now.max(v.on_at + 2);
+                v.off_at = at;
+                self.pending.push(Change { at, slot: v.gate, value: 0.0, note: None });
             }
         }
     }
