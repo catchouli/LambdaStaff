@@ -54,15 +54,24 @@ aside { width: 222px; flex: none; overflow-y: auto; padding: 4px 4px 10px 16px; 
 #music { color: #1d1726; }
 #over { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 #over div { position: absolute; }
-.sel { background: #c22f7412; }
+.sel { background: color-mix(in srgb, var(--rasp) 7%, transparent); }
 .open { border-left: 3px solid var(--rasp); border-radius: 100% 0 0 100% / 50%; }
 .close { border-right: 3px solid var(--rasp); border-radius: 0 100% 100% 0 / 50%; }
 .loop { background: var(--marigold); height: 5px; }
 .caret { border-left: 2.5px solid var(--rasp); }
 .reach { background: var(--rasp); border-radius: 0 2px 2px 0; }
 .head { width: 2px; background: var(--teal); box-shadow: 0 0 6px #2aa79b90; }
-.ghost { width: 13px; height: 9px; border-radius: 50%; background: #c22f7490; transform: rotate(-18deg); }
+.ghost { width: 13px; height: 9px; border-radius: 50%; background: color-mix(in srgb, var(--rasp) 56%, transparent); transform: rotate(-18deg); }
 g.picked, g.picked * { color: var(--rasp) !important; fill: var(--rasp) !important; }
+
+/* Dark paper: ink that's warm and well short of white, as thin bright lines on black glow at the edges,
+   and stave lines dimmer still, so it's the notes that stand out */
+.dark #sheet { --paper: #231b2f; --rasp: #f0649f; --teal: #43c4b7; }
+/* (On the svg itself, as Verovio colours that black) */
+.dark #music svg { color: #d6cabb; fill: currentColor; }
+.dark #music g.staff > path { stroke: #7d7089; }
+.dark .sel { background: color-mix(in srgb, var(--rasp) 12%, transparent); }
+.dark #dark { color: var(--marigold); }
 
 #code-panel { width: 42%; flex: none; min-width: 0; display: flex; flex-direction: column; margin: 4px 16px 12px 0; border-radius: 10px; overflow: hidden; background: #150f1e; }
 #code-panel header { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; background: var(--panel); color: var(--dim); }

@@ -472,6 +472,13 @@ function code(on) {
   draw();
 }
 
+/// Dark paper, or light: kept by the server, which sends the page as it's to be next time
+async function dark() {
+  const on = document.documentElement.classList.toggle("dark");
+  $("dark").setAttribute("aria-pressed", String(on));
+  await post("/dark", on);
+}
+
 /// The File menu's, here and in the menu bar (src/window.rs, by these names)
 function file(what) {
   then(async () => {
@@ -733,6 +740,8 @@ async function start() {
   button("undo", async () => { see(await post("/undo")); last = null; tidyCursor(); overlay(); });
   button("redo", async () => { see(await post("/redo")); last = null; tidyCursor(); overlay(); });
   button("help", actions["?"]);
+  button("dark", dark);
+  $("dark").setAttribute("aria-pressed", String(document.documentElement.classList.contains("dark")));
   button("code", () => code($("code-panel").hidden));
   button("code-close", () => code(false));
   $("save-song").onclick = () => file("export");

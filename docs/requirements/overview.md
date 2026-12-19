@@ -44,4 +44,6 @@ there to written music. Making it work, and very usable, comes before everything
   makes it quick to use, but how it looks is ours. What's selected is in brackets, note lengths are a
   strip of narrowing blocks along the bottom, and the colours are plum and marigold, with raspberry
   for what's being worked on.
+- Dark paper, for dark rooms (2026-12-19): the moon button next to the ?, remembered for next time. Plum
+  paper and dimmed warm ink rather than white on black, as thin bright lines on black glow. (Done)
 - The logo: staff lines, with a lambda where the clef would be.

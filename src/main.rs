@@ -74,8 +74,8 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 
-/// Where the name of the score that's open is kept, for next time
-fn last_file() -> Option<PathBuf> {
+/// Where something's kept for next time, by its name
+fn kept(name: &str) -> Option<PathBuf> {
     let home = |var: &str, rest: &str| Some(PathBuf::from(std::env::var_os(var)?).join(rest));
     let dir = if cfg!(target_os = "macos") {
         home("HOME", "Library/Application Support/LambdaStaff")
@@ -84,20 +84,36 @@ fn last_file() -> Option<PathBuf> {
     } else {
         home("HOME", ".local/state/lambdastaff")
     };
-    Some(dir?.join("last-open"))
+    Some(dir?.join(name))
 }
 
 fn last_open() -> Option<PathBuf> {
-    Some(PathBuf::from(std::fs::read_to_string(last_file()?).ok()?))
+    Some(PathBuf::from(std::fs::read_to_string(kept("last-open")?).ok()?))
 }
 
-/// (If it can't be kept, the next time just starts somewhere else)
-#[cfg_attr(target_os = "linux", allow(dead_code))]
-fn remember(path: &std::path::Path) {
-    if let (Some(file), Ok(path)) = (last_file(), std::path::absolute(path))
+/// (If it can't be kept, the next time just starts without it)
+fn keep(name: &str, what: &str) {
+    if let Some(file) = kept(name)
         && let Some(dir) = file.parent()
         && std::fs::create_dir_all(dir).is_ok()
     {
-        let _ = std::fs::write(&file, path.to_string_lossy().as_bytes());
+        let _ = std::fs::write(&file, what);
     }
+}
+
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+fn remember(path: &std::path::Path) {
+    if let Ok(path) = std::path::absolute(path) {
+        keep("last-open", &path.to_string_lossy());
+    }
+}
+
+/// Whether the paper's dark. Kept here and not by the page, as the window's port, and so what the
+/// page could keep, is a new one each time.
+fn dark() -> bool {
+    kept("paper").and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| s.trim() == "dark")
+}
+
+fn set_dark(on: bool) {
+    keep("paper", if on { "dark" } else { "light" });
 }

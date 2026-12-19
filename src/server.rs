@@ -70,7 +70,7 @@ fn answer(mut stream: TcpStream, app: &Arc<App>) -> std::io::Result<()> {
     }
     if method == "GET" {
         let (kind, body): (&str, Vec<u8>) = match path {
-            "/" => ("text/html; charset=utf-8", include_bytes!("../web/index.html").to_vec()),
+            "/" => ("text/html; charset=utf-8", page(crate::dark()).into()),
             "/app.js" => ("text/javascript; charset=utf-8", include_bytes!("../web/app.js").to_vec()),
             "/style.css" => ("text/css; charset=utf-8", include_bytes!("../web/style.css").to_vec()),
             "/verovio.js" => ("text/javascript", include_bytes!("../web/vendor/verovio-toolkit-wasm.js").to_vec()),
@@ -91,6 +91,12 @@ fn answer(mut stream: TcpStream, app: &Arc<App>) -> std::io::Result<()> {
     respond(&mut stream, "200 OK", "application/json", said.to_string().as_bytes())
 }
 
+/// The page, dark from the first if it's to be: light paper for a moment would be a flash in a dark room
+fn page(dark: bool) -> String {
+    let page = include_str!("../web/index.html");
+    if dark { page.replacen("<html lang=\"en\">", "<html lang=\"en\" class=\"dark\">", 1) } else { page.into() }
+}
+
 fn change(app: &Arc<App>, path: &str, body: &[u8]) -> Result<Value, String> {
     fn read<'a, T: Deserialize<'a>>(body: &'a [u8]) -> Result<T, String> {
         serde_json::from_slice(body).map_err(|e| format!("the page asked for something odd (a bug): {e}"))
@@ -106,6 +112,10 @@ fn change(app: &Arc<App>, path: &str, body: &[u8]) -> Result<Value, String> {
         "/ask" => app.ask(read(body)?),
         "/click" => {
             app.click(read(body)?);
+            fine
+        }
+        "/dark" => {
+            crate::set_dark(read(body)?);
             fine
         }
         "/hear" => {
@@ -155,7 +165,13 @@ fn respond(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std
 
 #[cfg(test)]
 mod tests {
-    use super::allowed;
+    use super::{allowed, page};
+
+    #[test]
+    fn dark_from_the_first() {
+        assert!(page(true).contains("<html lang=\"en\" class=\"dark\">"));
+        assert!(!page(false).contains("class=\"dark\""));
+    }
 
     #[test]
     fn only_its_own_page_changes_things() {
