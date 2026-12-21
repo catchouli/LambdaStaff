@@ -453,6 +453,31 @@ mod tests {
         assert!(rms(&out[4000..]) > 0.6);
     }
 
+    /// Played faster, its bars go by faster (and its notes with them); a rate set midway carries on
+    /// from where the song is, with no jump
+    #[test]
+    fn a_rate_plays_it_faster_or_slower() {
+        // (120 bpm: a bar every 2 s; at 48 kHz, a bar is 96000 samples as written)
+        let mut song = compile("let main = play (\\f g -> sine f * adsr 0 0 1 0.01 g) \"a4 ~\"", 48000.0).unwrap();
+        song.set_rate(2.0);
+        let mut out = vec![0.0; 48000]; // (stereo: half a second)
+        song.fill(&mut out); // half a second at twice the speed: half a bar
+        assert!((song.cycle() - 0.5).abs() < 0.01, "{}", song.cycle());
+        song.fill(&mut out); // into the rest (bars' second halves)
+        assert!(rms(&out[24000..]) < 1e-3, "the note's let go of in time with the rate: {}", rms(&out[24000..]));
+        song.set_rate(0.5);
+        let before = song.cycle();
+        song.fill(&mut out); // half a second at half speed: an eighth of a bar
+        assert!((song.cycle() - before - 0.125).abs() < 0.01, "{} {}", before, song.cycle());
+        assert_eq!(song.rate(), 0.5);
+        // By bar, whatever the rate
+        song.seek_cycle(3.0);
+        assert!((song.cycle() - 3.0).abs() < 0.01, "{}", song.cycle());
+        song.fill(&mut out);
+        assert!(rms(&out[4000..]) > 0.6, "landed in the fourth bar's note");
+        assert_eq!(song.rate(), 0.5, "a seek keeps the rate");
+    }
+
     #[test]
     fn a_song_can_say_its_length() {
         assert_eq!(compile("let main = 0", 48000.0).unwrap().length, None);
