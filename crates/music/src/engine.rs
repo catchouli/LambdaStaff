@@ -127,6 +127,10 @@ pub struct Song {
     /// Just jumped: notes already sounding where it landed start too (held chords carry
     /// across a reload rather than going quiet till the next)
     resuming: bool,
+    /// How fast it plays, as a share of its own tempo (1 as written; 2 twice as fast), and where
+    /// that was last set: a sample and the bar it was at. Its bars run on from there at this rate
+    rate: f64,
+    anchor: (u64, f64),
 }
 
 /// Flattens signals into the graph's order, each node once (with a stack of its own, not
@@ -303,6 +307,8 @@ impl Song {
             length: None,
             sr: sample_rate as f64,
             sample: 0,
+            rate: 1.0,
+            anchor: (0, 0.0),
             block: [[0.0; BLOCK]; 2],
             block_at: BLOCK,
             taps,
@@ -431,16 +437,52 @@ impl Song {
 
     /// Where the song is, in cycles (bars)
     pub fn cycle(&self) -> f64 {
-        self.position() as f64 * self.cycles_per_second() / self.sr
+        self.cycle_of(self.position())
     }
 
     fn cycles_per_second(&self) -> f64 {
         self.bpm / 240.0
     }
 
+    /// The bar it's at (or will be) at a sample, at the rate it's playing
+    fn cycle_of(&self, sample: u64) -> f64 {
+        self.anchor.1 + (sample as f64 - self.anchor.0 as f64) * self.cycles_per_second() * self.rate / self.sr
+    }
+
+    /// How fast it plays, as a share of its own tempo (see `set_rate`)
+    pub fn rate(&self) -> f64 {
+        self.rate
+    }
+
+    /// Plays it faster or slower than it's written, from the next block on (a few ms: blocks are
+    /// short): `rate` is a share of its own tempo, 2 twice as fast, 0.5 half (kept within 1/64
+    /// and 64). Only the tempo changes, not the pitch: its notes start and end in time with the
+    /// new rate, and whatever's sounding plays on. For a game whose music follows the player
+    /// (the tempo of a rhythm road driven faster or slower). Its bars carry on from where they
+    /// are, so a rate set every frame is smooth.
+    pub fn set_rate(&mut self, rate: f64) {
+        if !rate.is_finite() {
+            return;
+        }
+        let rate = rate.clamp(1.0 / 64.0, 64.0);
+        // (From the next block: notes this block's already started were timed at the rate before)
+        self.anchor = (self.sample, self.cycle_of(self.sample));
+        self.rate = rate;
+    }
+
+    /// Jumps to a bar (counting from 0, fractions allowed), keeping the rate it's playing at: as
+    /// `seek`, but by bar, so it's right whatever the rate
+    pub fn seek_cycle(&mut self, cycle: f64) {
+        let at = self.sample_at(cycle);
+        self.seek(at);
+    }
+
     /// Jumps to a sample (another song's position after reloading, or anywhere in this one):
     /// notes sounding are let go of, and notes already sounding where it lands start
     pub fn seek(&mut self, sample: u64) {
+        // (A sample's bar is as written: where it would be at its own tempo; from there it runs
+        // on at the rate it's playing at)
+        self.anchor = (sample, sample as f64 * self.cycles_per_second() / self.sr);
         self.sample = sample;
         self.block_at = BLOCK;
         self.pending.clear();
@@ -456,7 +498,7 @@ impl Song {
         }
     }
 
-    /// A bar (counting from 0, fractions allowed) as a sample
+    /// A bar (counting from 0, fractions allowed) as a sample, at the song's own tempo (for `seek`)
     pub fn sample_at(&self, cycle: f64) -> u64 {
         (cycle.max(0.0) * self.sr / self.cycles_per_second()).round() as u64
     }
@@ -540,9 +582,10 @@ impl Song {
             self.sample = s1;
             return;
         }
-        let cps = self.cycles_per_second();
-        let to_cycle = |s: u64| s as f64 * cps / self.sr;
-        let to_sample = |t: f64| (t * self.sr / cps).round().max(0.0) as u64;
+        // (Copied out, so the closures don't hold the song)
+        let (anchor, per_sample) = (self.anchor, self.cycles_per_second() * self.rate / self.sr);
+        let to_cycle = move |s: u64| anchor.1 + (s as f64 - anchor.0 as f64) * per_sample;
+        let to_sample = move |t: f64| (anchor.0 as f64 + (t - anchor.1) / per_sample).round().max(0.0) as u64;
         let span = Span::new(to_cycle(s0), to_cycle(s1));
         for (ti, track) in self.tracks.iter_mut().enumerate() {
             if track.live.is_some() {
